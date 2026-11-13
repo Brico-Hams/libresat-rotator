@@ -47,3 +47,16 @@ def test_full_pass_simulation(cfg, monkeypatch):
     assert worst < 3.0                               # well inside a 2-element beam
     assert any(e[0] == 'rx' for e in rig.log) and any(e[0] == 'tx' for e in rig.log)
     assert rig.tone == 67.0
+
+
+def test_no_pass_backoff(cfg, monkeypatch):
+    tr = trk.Tracker(cfg, SimRotator(20, 15, 25, 0, 450, 0, 180), TleStore(cfg), SatDB())
+    clk = Clock(EPOCH)
+    monkeypatch.setattr(trk, 'utcnow', clk)
+    calls = []
+    monkeypatch.setattr(tr, '_new_pass', lambda sat, now: calls.append(now) or (None, None))
+    tr.set_target('SO-50')
+    tr.step(); clk.t += timedelta(seconds=30); tr.step()
+    assert len(calls) == 1
+    clk.t += timedelta(seconds=40); tr.step()
+    assert len(calls) == 2

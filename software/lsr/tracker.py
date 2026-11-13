@@ -11,6 +11,7 @@ from .doppler import DopplerEngine
 from .passes import Limits, find_passes, plan_pass
 
 log = logging.getLogger('lsr.tracker')
+NO_PASS_RETRY = timedelta(seconds=60)      # back-off after an empty pass search
 
 
 class Tracker:
@@ -32,6 +33,7 @@ class Tracker:
         self.message = ''
         self.gps_source = 'config'
         self._parked = False
+        self._no_pass_until = None
 
     # ---------------------------------------------------------- commands
     def set_target(self, name: str, tp_index: int | None = None):
@@ -43,6 +45,7 @@ class Tracker:
         self.doppler = None
         self.mode = 'waiting'
         self._parked = False
+        self._no_pass_until = None
         self.message = f'target {sat.name}'
 
     def stop(self):
@@ -102,6 +105,7 @@ class Tracker:
             self.obs = Observer(lat, lon, alt)
             self.gps_source = 'gps'
             self.pass_ = self.plan = None          # re-plan with the new position
+            self._no_pass_until = None
             log.info('station from GPS: %.5f %.5f %.0f m (%s)', lat, lon, alt, maidenhead(lat, lon))
 
     def _new_pass(self, sat, now):
@@ -137,8 +141,11 @@ class Tracker:
                     self.mode = 'idle'; self.message = f'{self.target}: pass finished'; self.target = None
                     self.pass_ = self.plan = None
                     return
+            if self._no_pass_until and now < self._no_pass_until:
+                return
             self.pass_, self.plan = self._new_pass(sat, now)
             if self.pass_ is None:
+                self._no_pass_until = now + NO_PASS_RETRY
                 self.message = f'{self.target}: no pass above {tr["min_pass_el"]} deg in 36 h'
                 return
             if self.plan is None:

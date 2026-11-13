@@ -32,8 +32,13 @@ class HamlibRig(Rig):
                 self.cmd('S 1 ' + self.tx_vfo)
 
     def close(self):
-        if self.sock:
-            self.sock.close(); self.sock = None
+        sock, f, self.sock, self.f = self.sock, self.f, None, None
+        for x in (f, sock):
+            try:
+                if x:
+                    x.close()
+            except OSError:
+                pass
 
     def cmd(self, line: str, nlines: int = 1) -> list[str]:
         """Set commands (upper case) answer 'RPRT n'; get commands answer `nlines` value lines."""
@@ -44,7 +49,13 @@ class HamlibRig(Rig):
                     self.f.write((line + '\n').encode())
                     out = []
                     while True:
-                        r = self.f.readline().decode(errors='replace').strip()
+                        raw = self.f.readline()
+                        if not raw:                  # EOF: the peer is gone, reconnect next time
+                            if out:
+                                self.close()
+                                return out
+                            raise ConnectionError('rigctld closed the connection')
+                        r = raw.decode(errors='replace').strip()
                         if r == '' and not out:
                             raise ConnectionError('rigctld closed the connection')
                         out.append(r)

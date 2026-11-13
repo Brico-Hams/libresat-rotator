@@ -78,6 +78,8 @@ class Rotator:
         if not r:
             raise IOError('no answer from the rotator controller')
         m = re.match(r'AZ\s*(-?[\d.]+)\s+EL\s*(-?[\d.]+)', r[0])
+        if not m:
+            raise IOError(f'malformed position reply from the rotator controller: {r[0]!r}')
         return float(m.group(1)), float(m.group(2))
 
     def set_pos(self, az: float, el: float):

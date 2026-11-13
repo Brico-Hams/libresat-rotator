@@ -1,3 +1,5 @@
+import pytest
+
 from lsr.rotator import Rotator, parse_xs, error_text
 
 
@@ -22,3 +24,10 @@ def test_client(fake_serial):
     assert st['az'] == 483.4 and st['ref'] == [1, 0] and st['gps'][1] == 8
     assert error_text(st['err']) == ['EL not referenced (check boom IMU)']
     assert r.version() == 'LSR-1 1.0.0'
+
+
+def test_get_pos_malformed_reply(fake_serial):
+    ser = fake_serial(lambda b: b'AZ garbage\r\n' if b.decode().strip() == 'AZ EL' else b'')
+    r = Rotator(serial_factory=lambda: ser, timeout=0.05)
+    with pytest.raises(IOError, match='garbage'):
+        r.get_pos()

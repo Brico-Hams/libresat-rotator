@@ -34,6 +34,20 @@ def test_patch_custom_data_preserves_blocks():
     assert struct.unpack_from('<II', out2, 36) == (3, SAT_BLOCK) and out2[44] == 0
 
 
+def test_upload_keps_reports_dropped(fake_serial, tmp_path):
+    def resp(b):
+        if b[:1] == b'R':                                    # info read or custom-data read
+            n = (b[6] << 8) | b[7]
+            return b'R' + n.to_bytes(2, 'big') + (b'\xff' * n if b[1] == 1 else bytes(n))
+        return b'-'
+    ser = fake_serial(resp)
+    dev = OpenGD77(serial_factory=lambda: ser)
+    dev.write_flash = lambda *a: None
+    sats = [dict(name=f'S{i:02d}', line1='', line2='') for i in range(30)]
+    res = dev.upload_keps(sats, backup_dir=str(tmp_path))
+    assert res['satellites'] == 25 and res['dropped'] == 5
+
+
 def test_sync_clock_protocol(fake_serial):
     ser = fake_serial(lambda b: b'-' if b[:1] == b'C' else b'')
     dev = OpenGD77(serial_factory=lambda: ser)

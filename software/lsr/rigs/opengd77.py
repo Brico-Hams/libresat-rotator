@@ -18,10 +18,13 @@ the radio applies its own Doppler, so nothing is sent during the pass.
 """
 from __future__ import annotations
 
+import logging
 import struct
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+log = logging.getLogger('lsr.opengd77')
 
 LUT = '0123456789. +-*'
 RADIO_TYPES = {0: 'GD-77', 1: 'GD-77S', 2: 'DM-1801', 3: 'RD-5R', 4: 'DM-1801A', 5: 'MD-9600', 6: 'MD-UV380',
@@ -250,7 +253,11 @@ class OpenGD77:
         except Exception:
             self.exit_cps()
             raise
-        return dict(model=info['model'], satellites=min(len(sats), MAX_SATS), backup=str(bfile))
+        written = min(len(sats), MAX_SATS)
+        dropped = len(sats) - written
+        if dropped:
+            log.warning('OpenGD77 holds at most %d satellites: %d dropped', MAX_SATS, dropped)
+        return dict(model=info['model'], satellites=written, dropped=dropped, backup=str(bfile))
 
     def read_nmea(self, seconds: float = 3.0) -> list[str]:
         """Collect NMEA sentences streamed by GPS-equipped radios (outside CPS mode)."""
