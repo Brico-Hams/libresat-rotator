@@ -48,6 +48,7 @@ class Tracker:
     def stop(self):
         self.target = None
         self.pass_ = self.plan = self.doppler = None
+        self.look = self.last_cmd = None
         self.mode = 'idle'
         self.rot.stop()
 
@@ -116,9 +117,20 @@ class Tracker:
     def step(self):
         """One control cycle (called at tracking.update_hz)."""
         try:
-            self.status = self.rot.status() or self.status
-        except Exception as e:
-            self.message = f'controller: {e}'
+            status = self.rot.status()
+            if not status or not all(math.isfinite(status[key]) for key in ('az', 'el')):
+                raise ValueError('missing or invalid position')
+        except Exception as error:
+            if self.target or self.status or not self.message:
+                self.message = f'controller status unavailable: {error}'
+            self.status = {}
+            if self.target:
+                try:
+                    self.stop()
+                except Exception as stop_error:
+                    self.message += f'; stop failed: {stop_error}'
+            return
+        self.status = status
         self._update_station_from_gps()
         now = utcnow()
         tr = self.cfg['tracking']

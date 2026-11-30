@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+import pytest
+
 import lsr.tracker as trk
 from lsr.passes import find_passes
 from lsr.rigs import DummyRig
@@ -12,6 +14,42 @@ from conftest import EPOCH
 class Clock:
     def __init__(self, t): self.t = t
     def __call__(self): return self.t
+
+
+@pytest.mark.parametrize('status_error', [False, True])
+def test_status_loss_cancels_target_without_motion(cfg, monkeypatch, status_error):
+    class LossyRot(SimRotator):
+        lost = False
+
+        def status(self):
+            if not self.lost:
+                return super().status()
+            if status_error:
+                raise OSError('serial connection lost')
+            return {}
+
+    tles = TleStore(cfg)
+    rot = LossyRot()
+    tr = trk.Tracker(cfg, rot, tles, SatDB(), DummyRig())
+    p = find_passes(tles.get('SO-50'), tr.obs, EPOCH, 48, 0.0, 30.0)[0]
+    clk = Clock(p.aos + (p.los - p.aos) / 2)
+    monkeypatch.setattr(trk, 'utcnow', clk)
+    tr.set_target('SO-50')
+    tr.step()
+    assert tr.target and tr.status and tr.last_cmd
+    rot.lost = True
+    stops = []
+    monkeypatch.setattr(rot, 'stop', lambda: stops.append(True))
+    monkeypatch.setattr(rot, 'set_abs', lambda *_: pytest.fail('movement with stale status'))
+    clk.t += timedelta(seconds=1)
+    tr.step()
+    assert tr.target is None
+    assert 'status' in tr.message.lower() and 'unavailable' in tr.message.lower()
+    assert not tr.status and tr.last_cmd is None
+    assert stops == [True]
+    rot.lost = False
+    tr.step()
+    assert tr.target is None and tr.mode == 'idle'
 
 
 def test_full_pass_simulation(cfg, monkeypatch):
